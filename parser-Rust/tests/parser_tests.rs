@@ -23,7 +23,7 @@ fn temp_path(prefix: &str, ext: &str) -> PathBuf {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     std::env::temp_dir().join(format!(
-        "uast4rs-mvp0-{}-{}-{}.{}",
+        "uast4rs-test-{}-{}-{}.{}",
         prefix,
         std::process::id(),
         nanos,
@@ -215,10 +215,10 @@ fn single_file_outputs_compile_unit_and_loc_codepoints() {
 }
 
 #[test]
-fn project_mode_mvp0_fixture_mapping() {
-    let project = canonical(&fixture_dir().join("mvp0"));
+fn project_mode_sample_fixture_mapping() {
+    let project = canonical(&fixture_dir().join("sample"));
     let main_rs = canonical(&project.join("src").join("main.rs"));
-    let out_path = temp_path("mvp0", "json");
+    let out_path = temp_path("sample", "json");
     let (ok, _stdout, stderr) = run_parser(&[
         "--rootDir",
         &project.to_string_lossy(),
@@ -232,35 +232,35 @@ fn project_mode_mvp0_fixture_mapping() {
 
     assert_eq!(data["language"], "rust");
     assert_eq!(data["uastVersion"], "0.1.64");
-    assert_eq!(data["moduleName"], "mvp0");
+    assert_eq!(data["moduleName"], "sample");
     assert_eq!(data["workspace"]["metadataSource"], "dir-scan");
-    assert_eq!(data["workspace"]["members"], json!(["mvp0"]));
+    assert_eq!(data["workspace"]["members"], json!(["sample"]));
     assert_eq!(data["diagnostics"], json!([]));
-    assert_eq!(data["crates"]["mvp0"]["crateName"], "mvp0");
-    assert_eq!(data["crates"]["mvp0"]["edition"], "2021");
+    assert_eq!(data["crates"]["sample"]["crateName"], "sample");
+    assert_eq!(data["crates"]["sample"]["edition"], "2021");
     assert_eq!(
-        data["crates"]["mvp0"]["targets"][0]["srcPath"],
+        data["crates"]["sample"]["targets"][0]["srcPath"],
         main_rs.to_string_lossy().as_ref()
     );
 
     let file_entry = &data["packageInfo"]["files"][main_rs.to_string_lossy().as_ref()];
     assert!(file_entry.is_object(), "packageInfo.files entry missing");
-    assert_eq!(file_entry["packageName"], "mvp0");
+    assert_eq!(file_entry["packageName"], "sample");
     let cu = &file_entry["node"];
     assert_eq!(cu["type"], "CompileUnit");
     assert_eq!(cu["language"], "rust");
     assert_eq!(cu["languageVersion"], "2021");
-    assert_eq!(cu["uri"], "mvp0");
-    assert_eq!(cu["_meta"]["crateName"], "mvp0");
-    assert_eq!(cu["_meta"]["crateDisplayName"], "mvp0");
-    assert_eq!(cu["_meta"]["modulePath"], "mvp0");
-    assert_eq!(cu["_meta"]["moduleName"], "mvp0");
+    assert_eq!(cu["uri"], "sample");
+    assert_eq!(cu["_meta"]["crateName"], "sample");
+    assert_eq!(cu["_meta"]["crateDisplayName"], "sample");
+    assert_eq!(cu["_meta"]["modulePath"], "sample");
+    assert_eq!(cu["_meta"]["moduleName"], "sample");
     assert_eq!(cu["_meta"]["isCrateRoot"], true);
     assert_eq!(cu["_meta"]["isModRs"], false);
     assert_eq!(cu["_meta"]["isOrphan"], false);
     assert_eq!(cu["_meta"]["edition"], "2021");
     assert_eq!(cu["_meta"]["targetKinds"], json!(["bin"]));
-    assert_eq!(cu["_meta"]["packageName"], "mvp0");
+    assert_eq!(cu["_meta"]["packageName"], "sample");
     assert_eq!(cu["_meta"]["isSingle"], false);
     assert_eq!(cu["_meta"]["editionInferred"], false);
     assert_eq!(cu["_meta"]["columnUnit"], "unicode_codepoint");
@@ -268,11 +268,11 @@ fn project_mode_mvp0_fixture_mapping() {
 
     let pkg = &cu["body"][0];
     assert_eq!(pkg["type"], "PackageDeclaration");
-    assert_eq!(pkg["packageName"]["name"], "mvp0");
+    assert_eq!(pkg["packageName"]["name"], "sample");
     assert!(pkg.get("name").is_none());
     assert_eq!(pkg["_meta"]["kind"], "crate");
-    assert_eq!(pkg["_meta"]["crateName"], "mvp0");
-    assert_eq!(pkg["_meta"]["modulePath"], "mvp0");
+    assert_eq!(pkg["_meta"]["crateName"], "sample");
+    assert_eq!(pkg["_meta"]["modulePath"], "sample");
     assert_eq!(pkg["_meta"]["isCrateRoot"], true);
 
     // build_message(input: &str) -> String { format!("sh -c {}", input) }
@@ -345,7 +345,7 @@ fn project_mode_mvp0_fixture_mapping() {
     assert_eq!(input_var["_meta"]["isLet"], true);
     assert_eq!(input_var["init"]["type"], "CallExpression");
 
-    // every MVP node maps without fallback Noop
+    // every node in the fixture maps without fallback Noop
     assert_no_unsupported(cu);
     assert_all_nodes_have_valid_loc(cu);
     assert!(
@@ -356,7 +356,7 @@ fn project_mode_mvp0_fixture_mapping() {
 
 #[test]
 fn project_mode_cargo_metadata_on_temp_copy() {
-    let source_project = canonical(&fixture_dir().join("mvp0"));
+    let source_project = canonical(&fixture_dir().join("sample"));
     let tmp = temp_path("cargo-meta", "dir");
     fs::create_dir_all(tmp.join("src")).unwrap();
     fs::copy(source_project.join("Cargo.toml"), tmp.join("Cargo.toml")).unwrap();
@@ -374,7 +374,7 @@ fn project_mode_cargo_metadata_on_temp_copy() {
     let _ = fs::remove_file(&out_path);
 
     assert_eq!(data["workspace"]["metadataSource"], "cargo-metadata");
-    assert_eq!(data["moduleName"], "mvp0");
+    assert_eq!(data["moduleName"], "sample");
     assert_eq!(data["diagnostics"], json!([]));
     assert!(
         !tmp.join("target").exists(),
@@ -387,7 +387,7 @@ fn project_mode_cargo_metadata_on_temp_copy() {
         main_rs.display()
     );
     let cu = &data["packageInfo"]["files"][main_rs.to_string_lossy().as_ref()]["node"];
-    assert_eq!(cu["body"][0]["packageName"]["name"], "mvp0");
+    assert_eq!(cu["body"][0]["packageName"]["name"], "sample");
     assert_no_unsupported(cu);
     assert_all_nodes_have_valid_loc(cu);
     let _ = fs::remove_dir_all(&tmp);
@@ -395,25 +395,25 @@ fn project_mode_cargo_metadata_on_temp_copy() {
 
 #[test]
 fn project_mode_explicit_metadata_file() {
-    let project = canonical(&fixture_dir().join("mvp0"));
+    let project = canonical(&fixture_dir().join("sample"));
     let main_rs = canonical(&project.join("src/main.rs"));
     let manifest = canonical(&project.join("Cargo.toml"));
     let metadata_path = temp_path("metadata", "json");
-    let pkg_id = format!("path+file://{}#mvp0@0.1.0", project.display());
+    let pkg_id = format!("path+file://{}#sample@0.1.0", project.display());
     let metadata = json!({
         "workspace_root": project.to_string_lossy(),
         "workspace_members": [pkg_id],
         "workspace_default_members": [pkg_id],
         "packages": [{
             "id": pkg_id,
-            "name": "mvp0",
+            "name": "sample",
             "version": "0.1.0",
             "edition": "2021",
             "manifest_path": manifest.to_string_lossy(),
             "targets": [{
                 "kind": ["bin"],
                 "crate_types": ["bin"],
-                "name": "mvp0",
+                "name": "sample",
                 "src_path": main_rs.to_string_lossy(),
                 "edition": "2021"
             }],
@@ -439,7 +439,7 @@ fn project_mode_explicit_metadata_file() {
         .as_str()
         .unwrap_or("")
         .starts_with("metadata-file:"));
-    assert_eq!(data["crates"]["mvp0"]["crateName"], "mvp0");
+    assert_eq!(data["crates"]["sample"]["crateName"], "sample");
     assert_eq!(data["diagnostics"], json!([]));
     assert!(data["packageInfo"]["files"][main_rs.to_string_lossy().as_ref()].is_object());
 }

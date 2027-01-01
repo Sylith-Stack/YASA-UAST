@@ -1,4 +1,4 @@
-//! Minimal UAST node construction helpers for `uast4rs` (MVP-0).
+//! Minimal UAST node construction helpers for `uast4rs`.
 //!
 //! Every node follows YASA UAST shape: `type`, `loc`, `_meta` + fields.
 //! `line`/`column` are 1-based; Rust parser columns are Unicode code point

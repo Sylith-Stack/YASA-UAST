@@ -1,12 +1,11 @@
-//! Minimal Rust AST -> UAST mapping for U2-MVP.
+//! Minimal Rust AST -> UAST mapping.
 //!
-//! MVP-0 scope (reviewed in `work/rust/rust-support-spec.md` §8.1):
-//! CompileUnit, PackageDeclaration (`packageName`), FunctionDefinition,
-//! VariableDeclaration (`let`/params), literals, identifiers/paths,
-//! member/method/path calls, format!/println! calls, simple return/expression
-//! statements, minimal use/mod mapping, loc (1-based Unicode code point columns)
-//! and minimal `_meta`. Unsupported constructs become Noop placeholders; this
-//! parser never builds or executes target code.
+//! Currently maps: CompileUnit, PackageDeclaration (`packageName`),
+//! FunctionDefinition, VariableDeclaration (`let`/params), literals,
+//! identifiers/paths, member/method/path calls, format!/println! calls, simple
+//! return/expression statements, minimal use/mod mapping, loc (1-based Unicode
+//! code point columns) and minimal `_meta`. Unsupported constructs become Noop
+//! placeholders; this parser never builds or executes target code.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;

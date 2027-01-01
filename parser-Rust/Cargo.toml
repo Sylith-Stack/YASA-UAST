@@ -2,7 +2,7 @@
 name = "uast4rs"
 version = "0.1.0"
 edition = "2021"
-description = "YASA-UAST parser for Rust (MVP-0: syn + cargo metadata --no-deps)"
+description = "YASA-UAST parser for Rust"
 license = "Apache-2.0"
 
 [[bin]]

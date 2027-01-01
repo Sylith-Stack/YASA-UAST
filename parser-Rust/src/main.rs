@@ -1,4 +1,4 @@
-//! uast4rs: Rust -> YASA UAST parser (MVP-0 minimal slice).
+//! uast4rs: Rust -> YASA UAST parser.
 //!
 //! Usage:
 //!   uast4rs --rootDir <dir> --output <json> [--metadata <cargo-metadata.json>]

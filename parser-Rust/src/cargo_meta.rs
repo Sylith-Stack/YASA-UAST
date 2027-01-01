@@ -1,9 +1,8 @@
-//! Minimal Cargo workspace metadata loading for U2-MVP.
+//! Minimal Cargo workspace metadata loading.
 //!
 //! Prefers `cargo metadata --no-deps --format-version 1 --offline` (read-only
 //! manifest inspection; never builds target code). Falls back to a minimal
-//! directory scan when metadata is disabled/unavailable. U4 replaces this
-//! hand-rolled fallback with `cargo_metadata` + `toml` crates.
+//! directory scan when metadata is disabled or unavailable.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -327,7 +326,7 @@ pub fn load_workspace(
     dir_scan_workspace(root_dir, None)
 }
 
-/// Single-file edition fallback for U2-MVP: default edition 2021 (inferred).
+/// Single-file edition fallback: default edition 2021 (inferred).
 pub fn default_single_edition() -> (&'static str, bool) {
     ("2021", true)
 }
