@@ -3,7 +3,7 @@
 //! Usage:
 //!   uast4rs --rootDir <dir> --output <json> [--metadata <cargo-metadata.json>]
 //!           [--no-cargo-metadata]
-//!   uast4rs --rootDir <file.rs> --output <json> --single
+//!   uast4rs --rootDir <file.rs> --output <json> --singleFileParse
 //!
 //! The parser only reads source text and (optionally) runs
 //! `cargo metadata --no-deps --offline`; it never builds or executes target code.
@@ -23,12 +23,14 @@ struct CliArgs {
     metadata: Option<PathBuf>,
     single: bool,
     no_cargo_metadata: bool,
+    parallel: usize,
+    verbose: bool,
     version: bool,
     help: bool,
 }
 
 fn usage() -> &'static str {
-    "Usage:\n  uast4rs --rootDir <dir|file> --output <path> [--single]\n          [--metadata <cargo-metadata.json>] [--no-cargo-metadata]\n          [--version] [--help]\n\nFlags may use a single or double leading dash (Go flag style):\n  -rootDir=... --rootDir=... --rootDir ...\n  -output=... --output=... --output ...\n  -single --single -singleFileParse --singleFileParse"
+    "Usage:\n  uast4rs --rootDir <dir|file> --output <path> [--singleFileParse]\n          [--metadata <cargo-metadata.json>] [--no-cargo-metadata]\n          [-j <n>] [-v] [--version] [--help]\n\nOptions:\n  --rootDir <path>            Project directory or single .rs file\n  --output <path>             Output JSON path, '-' for stdout\n  --singleFileParse[=bool]    Parse a single .rs file\n  --metadata <json>           Use precomputed cargo metadata JSON\n  --no-cargo-metadata         Skip cargo metadata and use directory scan\n  -j, --parallel <n>          Parallel workers hint (currently single-threaded)\n  -v, --verbose               Print progress information\n  --version                   Print version\n  --help                      Show this help"
 }
 
 fn take_value(arg: &str, key: &str) -> Option<String> {
@@ -41,11 +43,26 @@ fn take_value(arg: &str, key: &str) -> Option<String> {
     }
 }
 
+fn parse_bool_value(value: &str) -> Option<bool> {
+    match value.to_ascii_lowercase().as_str() {
+        "true" | "t" | "yes" | "y" | "1" => Some(true),
+        "false" | "f" | "no" | "n" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_parallel_value(value: &str) -> Result<usize, String> {
+    match value.parse::<usize>() {
+        Ok(n) if n >= 1 => Ok(n),
+        _ => Err(format!("--parallel must be >= 1, got: {}", value)),
+    }
+}
+
 fn assign_path_arg(args: &mut CliArgs, key: &str, val: PathBuf) {
     match key {
-        "--rootDir" | "-rootDir" => args.root_dir = Some(val),
-        "--output" | "-output" => args.output = Some(val),
-        "--metadata" | "-metadata" => args.metadata = Some(val),
+        "--rootDir" => args.root_dir = Some(val),
+        "--output" => args.output = Some(val),
+        "--metadata" => args.metadata = Some(val),
         _ => {}
     }
 }
@@ -57,6 +74,8 @@ fn parse_args() -> Result<CliArgs, String> {
         metadata: None,
         single: false,
         no_cargo_metadata: false,
+        parallel: 1,
+        verbose: false,
         version: false,
         help: false,
     };
@@ -64,47 +83,64 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut i = 0;
     while i < raw.len() {
         let arg = &raw[i];
-        if arg == "--help" || arg == "-h" || arg == "-help" {
+        if arg == "--help" || arg == "-h" {
             args.help = true;
             i += 1;
             continue;
         }
-        if arg == "--version" || arg == "-version" || arg == "-V" {
+        if arg == "--version" || arg == "-V" {
             args.version = true;
             i += 1;
             continue;
         }
-        if arg == "--single"
-            || arg == "-single"
-            || arg == "--singleFileParse"
-            || arg == "-singleFileParse"
-        {
-            args.single = true;
+        if arg == "--verbose" || arg == "-v" {
+            args.verbose = true;
             i += 1;
             continue;
         }
-        if arg == "--no-cargo-metadata" || arg == "-no-cargo-metadata" {
+        if arg == "--no-cargo-metadata" {
             args.no_cargo_metadata = true;
             i += 1;
             continue;
         }
-        if arg == "--jobs" || arg == "-jobs" || arg == "-j" {
+        if arg == "--singleFileParse" {
+            if let Some(next) = raw.get(i + 1) {
+                if let Some(value) = parse_bool_value(next) {
+                    args.single = value;
+                    i += 2;
+                    continue;
+                }
+            }
+            args.single = true;
+            i += 1;
+            continue;
+        }
+        if let Some(value) = take_value(arg, "--singleFileParse") {
+            args.single = parse_bool_value(&value)
+                .ok_or_else(|| format!("invalid boolean for --singleFileParse: {}", value))?;
+            i += 1;
+            continue;
+        }
+        if arg == "-j" || arg == "--parallel" {
+            let Some(next) = raw.get(i + 1) else {
+                return Err(format!("missing value for {}", arg));
+            };
+            args.parallel = parse_parallel_value(next)?;
             i += 2;
             continue;
         }
-        if arg.starts_with("--jobs=") || arg.starts_with("-jobs=") || arg.starts_with("-j=") {
+        if let Some(value) = take_value(arg, "--parallel").or_else(|| take_value(arg, "-j")) {
+            args.parallel = parse_parallel_value(&value)?;
+            i += 1;
+            continue;
+        }
+        if let Some(value) = arg.strip_prefix("-j").filter(|v| !v.is_empty()) {
+            args.parallel = parse_parallel_value(value)?;
             i += 1;
             continue;
         }
 
-        let path_keys = [
-            "--rootDir",
-            "-rootDir",
-            "--output",
-            "-output",
-            "--metadata",
-            "-metadata",
-        ];
+        let path_keys = ["--rootDir", "--output", "--metadata"];
         let mut matched = false;
         for key in path_keys {
             if arg == key {
@@ -116,8 +152,8 @@ fn parse_args() -> Result<CliArgs, String> {
                 matched = true;
                 break;
             }
-            if let Some(v) = take_value(arg, key) {
-                assign_path_arg(&mut args, key, PathBuf::from(v));
+            if let Some(value) = take_value(arg, key) {
+                assign_path_arg(&mut args, key, PathBuf::from(value));
                 i += 1;
                 matched = true;
                 break;
@@ -184,9 +220,17 @@ fn main() {
         std::process::exit(1);
     }
     let is_single = args.single || root_dir.is_file();
+    if args.verbose {
+        eprintln!(
+            "uast4rs: parsing {} (mode={}, parallel={})",
+            root_dir.display(),
+            if is_single { "single" } else { "project" },
+            args.parallel
+        );
+    }
     let result = if is_single {
         if !root_dir.is_file() {
-            eprintln!("uast4rs: --single requires --rootDir to be a .rs file");
+            eprintln!("uast4rs: --singleFileParse requires --rootDir to be a .rs file");
             std::process::exit(1);
         }
         let (edition, inferred) = cargo_meta::default_single_edition();
@@ -201,6 +245,9 @@ fn main() {
             if let Err(e) = write_output(args.output.as_deref(), &value) {
                 eprintln!("uast4rs: {}", e);
                 std::process::exit(1);
+            }
+            if args.verbose {
+                eprintln!("uast4rs: done");
             }
         }
         Err(e) => {

@@ -32,21 +32,29 @@ CARGO_TARGET_DIR=/tmp/rust-parser-target cargo build --release --offline
 
 ```text
 uast4rs --rootDir <dir|file.rs> --output <json>
-        [--single|--singleFileParse]
+        [--singleFileParse[=true|false]]
         [--metadata <cargo-metadata.json>]
         [--no-cargo-metadata]
+        [-j <n>] [-v]
         [--version] [--help]
 ```
 
-- 项目模式（`--rootDir <dir>`）：输出顶层 JSON
+- `--rootDir <path>`：项目目录，或单文件模式下的 `.rs` 文件路径；支持 `--rootDir=...` 写法。
+- `--output <path>`：输出 JSON 路径，`-` 表示写到 stdout；支持 `--output=...` 写法。
+- `--singleFileParse[=true|false]`：单文件模式；也可以只写 `--singleFileParse`（默认为 true）。
+  当前也支持 `--rootDir` 直接传文件路径时自动按单文件解析。
+- `--metadata <json>`、`--no-cargo-metadata`：Rust/Cargo 项目元数据控制；默认只读执行
+  `cargo metadata --no-deps --format-version 1 --offline`，失败或指定 `--no-cargo-metadata`
+  时使用目录扫描 fallback。
+- `-j/--parallel <n>`：并行 worker 数提示（当前 MVP-0 实际为单线程执行）；接受 `-j4`、`-j 4`、
+  `--parallel 4` 形式。
+- `-v/--verbose`：向 stderr 输出解析进度信息，不改变 JSON 输出。
+- 项目模式输出顶层 JSON
   `{ language, uastVersion, moduleName, workspace, crates, packageInfo, diagnostics }`；
   `packageInfo.files[absPath] = { node: CompileUnit, packageName }`。
-  - 默认尝试 `cargo metadata --no-deps --format-version 1 --offline`；
-    `--metadata` 可传入预生成 metadata；`--no-cargo-metadata` 使用目录扫描 fallback。
-- 单文件模式（`--rootDir <file.rs> --single`）：直接输出单个 `CompileUnit`。
+- 单文件模式直接输出单个 `CompileUnit`。
 - 输出路径均使用绝对路径；退出码：`0` 成功（项目模式单文件语法错误写
   `diagnostics` 并继续），`1` 参数/IO/单文件解析失败。
-- Go 风格参数（`-rootDir=...` 等）与 `--singleFileParse` 兼容保留。
 
 ## MVP-0 输出契约（最小）
 
@@ -82,7 +90,7 @@ uast4rs --rootDir <dir|file.rs> --output <json>
 
 ## 测试覆盖
 
-`tests/parser_tests.rs`（6 个测试）：
+`tests/parser_tests.rs`（7 个测试）：
 
 1. 单文件模式输出 CompileUnit + 非 ASCII loc codepoint 精确列号；
 2. 项目模式 MVP-0 fixture（`tests/fixtures/mvp0`）：
@@ -94,7 +102,8 @@ uast4rs --rootDir <dir|file.rs> --output <json>
 3. 临时项目默认 `cargo metadata --no-deps --offline` 模式（验证不生成 `target/`）；
 4. `--metadata` 文件输入模式；
 5. 语法错误文件隔离（diagnostics + 其它文件仍解析，不生成 `target/`）；
-6. 单文件最小 `use` / 内联 `mod` 映射。
+6. 单文件最小 `use` / 内联 `mod` 映射；
+7. `--singleFileParse=true`、`--rootDir=...`、`--output=...`、`-j2`、`-v` 的 Python 风格 CLI 参数。
 
 U1 已新增/修正 UAST spec：
 `specification/src/constants/index.ts` `LANGUAGE_KEYS` 加 `"rust"`；

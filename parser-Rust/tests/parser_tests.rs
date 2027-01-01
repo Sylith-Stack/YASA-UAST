@@ -164,7 +164,7 @@ fn single_file_outputs_compile_unit_and_loc_codepoints() {
         &input.to_string_lossy(),
         "--output",
         &out_path.to_string_lossy(),
-        "--single",
+        "--singleFileParse",
     ]);
     assert!(ok, "uast4rs single failed: {}", stderr);
     let data = parse_json_file(&out_path);
@@ -515,6 +515,30 @@ fn syntax_error_is_isolated_and_no_target_created() {
 }
 
 #[test]
+fn single_file_cli_accepts_python_style_flags() {
+    let input = canonical(&fixture_dir().join("non_ascii.rs"));
+    let out_path = temp_path("cli-flags", "json");
+    let (ok, _stdout, stderr) = run_parser(&[
+        &format!("--rootDir={}", input.display()),
+        &format!("--output={}", out_path.display()),
+        "--singleFileParse=true",
+        "-j2",
+        "-v",
+    ]);
+    assert!(ok, "uast4rs python-style CLI failed: {}", stderr);
+    let data = parse_json_file(&out_path);
+    let _ = fs::remove_file(&out_path);
+    assert_eq!(data["type"], "CompileUnit");
+    assert_eq!(data["language"], "rust");
+    assert_eq!(data["_meta"]["isSingle"], true);
+    assert!(
+        stderr.contains("uast4rs: parsing"),
+        "verbose output missing: {}",
+        stderr
+    );
+}
+
+#[test]
 fn single_file_minimal_use_and_inline_mod_mapping() {
     let input = temp_path("use-mod", "rs");
     fs::write(
@@ -528,7 +552,7 @@ fn single_file_minimal_use_and_inline_mod_mapping() {
         &input.to_string_lossy(),
         "--output",
         &out_path.to_string_lossy(),
-        "--single",
+        "--singleFileParse",
     ]);
     assert!(ok, "uast4rs single use/mod failed: {}", stderr);
     let data = parse_json_file(&out_path);
