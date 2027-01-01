@@ -754,7 +754,23 @@ impl<'a> ProjectBuilder<'a> {
                     })
                     .collect();
                 let manifest_dir = crate_manifest_dir(krate, &self.root);
-                let src_dir = manifest_dir.join("src");
+                let src_dir = krate
+                    .src_dir
+                    .clone()
+                    .unwrap_or_else(|| manifest_dir.join("src"));
+                let deps: Vec<Value> = krate
+                    .deps
+                    .iter()
+                    .map(|dep| {
+                        json!({
+                            "name": dep.name,
+                            "crateName": dep.crate_name,
+                            "path": dep.path.as_ref().map(|p| p.to_string_lossy().to_string()),
+                            "kind": dep.kind,
+                            "rename": dep.rename
+                        })
+                    })
+                    .collect();
                 crates_json.insert(
                     name.to_string(),
                     json!({
@@ -765,7 +781,7 @@ impl<'a> ProjectBuilder<'a> {
                         "manifestPath": krate.manifest_path.as_ref().map(|p| p.to_string_lossy().to_string()),
                         "srcDir": src_dir.to_string_lossy(),
                         "targets": targets,
-                        "deps": []
+                        "deps": deps
                     }),
                 );
             }

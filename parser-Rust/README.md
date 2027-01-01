@@ -54,8 +54,9 @@ uast4rs --rootDir <dir|file.rs> --output <json>
 - `--singleFileParse[=true|false]`：单文件模式；也可以只写 `--singleFileParse`（默认为 true）。
   当 `--rootDir` 直接传文件路径时也会自动按单文件解析。
 - `--metadata <json>`、`--no-cargo-metadata`：Cargo 项目元数据控制；默认只读执行
-  `cargo metadata --no-deps --format-version 1 --offline`，失败或指定
-  `--no-cargo-metadata` 时使用目录扫描 fallback。
+  `cargo metadata --no-deps --format-version 1 --offline`（30s 超时），失败或指定
+  `--no-cargo-metadata` 时使用 `toml` 解析 `Cargo.toml`（workspace members、
+  lib/bin/example/test/bench targets、path deps），再失败才回退最小目录扫描。
 - `-j/--parallel <n>`：并行 worker 数提示（当前仍是单线程解析）；接受 `-j4`、`-j 4`、
   `--parallel 4` 形式。
 - `-v/--verbose`：向 stderr 输出解析进度信息，不改变 JSON 输出。
@@ -90,7 +91,9 @@ uast4rs --rootDir <dir|file.rs> --output <json>
 - 文件路径均为绝对路径；
 - 默认执行只读 `cargo metadata --no-deps --format-version 1 --offline`；
 - 支持 `--metadata` 传入预生成 metadata；
-- `--no-cargo-metadata` 或 metadata 不可用时使用最小目录扫描 fallback。
+- `metadataSource` 可能为 `cargo-metadata`、`metadata-file:<path>`、
+  `manifest-fallback` 或 `dir-scan`；
+- `--no-cargo-metadata` 或 metadata 不可用时优先解析 `Cargo.toml`，再回退目录扫描。
 
 ### 单文件模式
 
@@ -144,4 +147,7 @@ uast4rs --rootDir <dir|file.rs> --output <json>
 9. 声明/控制流/表达式综合映射：struct/enum/union/trait/impl（synthetic id）、
    泛型、属性、`match`/`for`/`while`/`if let`、闭包、`await`/`?`、引用/解引用、
    cast/range/数组/结构体字面量/索引切片、`vec!`/`sqlx::query!`/`panic!`/`dbg!`
-   等宏。
+   等宏；
+10. 2-crate workspace 项目：默认 `cargo metadata` 与 `--no-cargo-metadata`
+    manifest fallback（workspace members/crates/deps/targets、`#[path]` 外联模块、
+    handlers/mod.rs 模块路径）。

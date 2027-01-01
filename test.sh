@@ -16,7 +16,7 @@ YELLOW='\033[0;33m'
 CYAN='\033[0;36m'
 NC='\033[0m'
 
-TOTAL=9
+TOTAL=10
 STEP=0
 
 step() { ((STEP++)); echo -e "\n${CYAN}[$STEP/$TOTAL] $1${NC}"; }
@@ -226,6 +226,45 @@ else
         fail "parser-Python: regression test failed"
         echo "$REGRESSION_CHECK" | tail -10
     fi
+fi
+
+# ═════════════════════════════════════════════
+#  parser-Rust
+# ═════════════════════════════════════════════
+step "parser-Rust: cargo test + release smoke"
+cd "$ROOT_DIR/parser-Rust"
+if ! command -v cargo &>/dev/null && [ ! -x "$HOME/.cargo/bin/cargo" ]; then
+    skip "parser-Rust (cargo not installed)"
+else
+    export PATH="$HOME/.cargo/bin:$PATH"
+    RUST_TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/uast4rs-target}"
+    RUST_TEST_LOG="$(mktemp /tmp/uast4rs_test_XXXXXX.log)"
+    if CARGO_TARGET_DIR="$RUST_TARGET_DIR" cargo test --offline --locked >"$RUST_TEST_LOG" 2>&1; then
+        pass "parser-Rust tests passed"
+    else
+        fail "parser-Rust cargo test"
+        tail -20 "$RUST_TEST_LOG"
+    fi
+    rm -f "$RUST_TEST_LOG"
+
+    RUST_BUILD_LOG="$(mktemp /tmp/uast4rs_build_XXXXXX.log)"
+    if CARGO_TARGET_DIR="$RUST_TARGET_DIR" cargo build --release --offline --locked >"$RUST_BUILD_LOG" 2>&1; then
+        SMOKE_OUT="$(mktemp /tmp/uast4rs_smoke_XXXXXX.json)"
+        if "$RUST_TARGET_DIR/release/uast4rs" \
+            --rootDir "$ROOT_DIR/parser-Rust/tests/fixtures/sample/src/main.rs" \
+            --output "$SMOKE_OUT" --singleFileParse >/dev/null 2>&1 \
+            && grep -q '"type":"CompileUnit"' "$SMOKE_OUT" \
+            && grep -q '"language":"rust"' "$SMOKE_OUT"; then
+            pass "parser-Rust release smoke"
+        else
+            fail "parser-Rust release smoke"
+        fi
+        rm -f "$SMOKE_OUT"
+    else
+        fail "parser-Rust cargo build --release"
+        tail -20 "$RUST_BUILD_LOG"
+    fi
+    rm -f "$RUST_BUILD_LOG"
 fi
 
 # ═════════════════════════════════════════════

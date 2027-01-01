@@ -233,7 +233,7 @@ fn project_mode_sample_fixture_mapping() {
     assert_eq!(data["language"], "rust");
     assert_eq!(data["uastVersion"], "0.1.64");
     assert_eq!(data["moduleName"], "sample");
-    assert_eq!(data["workspace"]["metadataSource"], "dir-scan");
+    assert_eq!(data["workspace"]["metadataSource"], "manifest-fallback");
     assert_eq!(data["workspace"]["members"], json!(["sample"]));
     assert_eq!(data["diagnostics"], json!([]));
     assert_eq!(data["crates"]["sample"]["crateName"], "sample");
@@ -853,4 +853,86 @@ fn syntax_mapping_covers_declarations_control_flow_and_expressions() {
     assert!(!find_nodes(&data, "ImportExpression").is_empty());
 
     assert_all_nodes_have_valid_loc(&data);
+}
+
+#[test]
+fn workspace_project_metadata_and_manifest_fallback() {
+    let project = canonical(&fixture_dir().join("workspace"));
+    for (extra_args, expected_source) in [
+        (Vec::<&str>::new(), "cargo-metadata"),
+        (vec!["--no-cargo-metadata"], "manifest-fallback"),
+    ] {
+        let out_path = temp_path("workspace", "json");
+        let mut args = vec![
+            "--rootDir",
+            project.to_str().unwrap(),
+            "--output",
+            out_path.to_str().unwrap(),
+        ];
+        args.extend(extra_args);
+        let (ok, _stdout, stderr) = run_parser(&args);
+        assert!(ok, "workspace parse failed: {}", stderr);
+        let data = parse_json_file(&out_path);
+        let _ = fs::remove_file(&out_path);
+
+        assert_eq!(data["language"], "rust");
+        assert_eq!(data["workspace"]["metadataSource"], expected_source);
+        assert_eq!(
+            data["workspace"]["members"],
+            serde_json::json!(["app", "core-lib"])
+        );
+        assert_eq!(
+            data["workspace"]["defaultMembers"],
+            serde_json::json!(["app", "core-lib"])
+        );
+        assert_eq!(data["diagnostics"], serde_json::json!([]));
+        assert_eq!(data["crates"]["app"]["crateName"], "app");
+        assert_eq!(data["crates"]["app"]["edition"], "2021");
+        assert_eq!(data["crates"]["core-lib"]["crateName"], "core_lib");
+        let deps = data["crates"]["app"]["deps"].as_array().unwrap();
+        assert!(
+            deps.iter().any(|d| d["name"] == "core-lib"
+                && d["kind"] == "normal"
+                && d["path"].as_str().unwrap_or("").ends_with("/core")),
+            "core-lib path dep missing: {:?}",
+            deps
+        );
+
+        let files = data["packageInfo"]["files"].as_object().unwrap();
+        let find_file = |suffix: &str| -> &Value {
+            let (_, entry) = files
+                .iter()
+                .find(|(path, _)| path.ends_with(suffix))
+                .unwrap_or_else(|| panic!("missing file {}", suffix));
+            &entry["node"]
+        };
+        let app_main = find_file("crates/app/src/main.rs");
+        assert_eq!(app_main["_meta"]["modulePath"], "app");
+        assert_eq!(app_main["_meta"]["crateName"], "app");
+        assert_eq!(app_main["_meta"]["isCrateRoot"], true);
+        let handlers = find_file("crates/app/src/handlers/mod.rs");
+        assert_eq!(handlers["_meta"]["modulePath"], "app::handlers");
+        assert_eq!(handlers["_meta"]["isModRs"], true);
+        assert_eq!(handlers["_meta"]["crateName"], "app");
+        let core_lib = find_file("crates/core/src/lib.rs");
+        assert_eq!(core_lib["_meta"]["modulePath"], "core_lib");
+        assert_eq!(core_lib["_meta"]["crateName"], "core_lib");
+        let custom = find_file("crates/app/src/custom.rs");
+        assert_eq!(custom["_meta"]["modulePath"], "app::custom");
+
+        let app_nodes = all_nodes(app_main);
+        assert!(app_nodes.iter().any(|n| n["type"] == "ScopedStatement"
+            && n["_meta"]["isModule"] == true
+            && n["_meta"]["external"] == true
+            && n["_meta"]["modulePath"] == "app::handlers"
+            && n["_meta"]["resolvedFile"]
+                .as_str()
+                .unwrap_or("")
+                .ends_with("handlers/mod.rs")));
+        assert!(app_nodes.iter().any(|n| n["type"] == "ScopedStatement"
+            && n["_meta"]["isModule"] == true
+            && n["_meta"]["pathAttr"] == "custom.rs"));
+
+        assert_all_nodes_have_valid_loc(app_main);
+    }
 }
