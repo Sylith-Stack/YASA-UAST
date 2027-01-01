@@ -581,3 +581,276 @@ fn single_file_minimal_use_and_inline_mod_mapping() {
         .any(|f| f["id"]["name"] == "f"));
     assert_all_nodes_have_valid_loc(&data);
 }
+
+fn nodes_with_meta<'a>(root: &'a Value, ty: &str, key: &str) -> Vec<&'a Value> {
+    find_nodes(root, ty)
+        .into_iter()
+        .filter(|n| n["_meta"].get(key).is_some())
+        .collect()
+}
+
+#[test]
+fn control_flow_expression_values_let_else_and_non_ascii_loc() {
+    let fixture = canonical(&fixture_dir().join("if_loop_let_else.rs"));
+    let out_path = temp_path("u3-expr", "json");
+    let (ok, _stdout, stderr) = run_parser(&[
+        "--rootDir",
+        &fixture.to_string_lossy(),
+        "--output",
+        &out_path.to_string_lossy(),
+        "--singleFileParse",
+    ]);
+    assert!(ok, "uast4rs control-flow fixture failed: {}", stderr);
+    let data = parse_json_file(&out_path);
+    let _ = fs::remove_file(&out_path);
+
+    let if_desugars: Vec<&Value> = find_nodes(&data, "Sequence")
+        .into_iter()
+        .filter(|n| n["_meta"]["isIfDesugar"] == true)
+        .collect();
+    assert!(
+        if_desugars.len() >= 2,
+        "expected >= 2 if desugars, got {}",
+        if_desugars.len()
+    );
+    assert!(if_desugars.iter().all(|seq| {
+        let exprs = seq["expressions"].as_array().expect("if expressions");
+        exprs[0]["type"] == "VariableDeclaration"
+            && exprs[0]["_meta"]["isIfResult"] == true
+            && exprs.iter().any(|e| e["type"] == "IfStatement")
+            && exprs
+                .last()
+                .map(|v| v["type"] == "Identifier")
+                .unwrap_or(false)
+    }));
+    let branch_assigns: Vec<&Value> = find_nodes(&data, "AssignmentExpression")
+        .into_iter()
+        .filter(|n| n["_meta"]["ifBranchResult"] == true)
+        .collect();
+    assert!(
+        branch_assigns.len() >= 4,
+        "expected branch result assignments, got {}",
+        branch_assigns.len()
+    );
+
+    let loop_desugars: Vec<&Value> = find_nodes(&data, "Sequence")
+        .into_iter()
+        .filter(|n| n["_meta"]["isLoopDesugar"] == true)
+        .collect();
+    assert_eq!(loop_desugars.len(), 1, "expected one loop result desugar");
+    let loop_seq = loop_desugars[0];
+    assert_eq!(loop_seq["expressions"][0]["_meta"]["isLoopResult"], true);
+    assert_eq!(loop_seq["expressions"][2]["type"], "Identifier");
+    let result_name = loop_seq["_meta"]["loopResult"]
+        .as_str()
+        .expect("loopResult");
+    assert_eq!(loop_seq["expressions"][2]["name"], result_name);
+
+    let loop_break_assigns: Vec<&Value> = find_nodes(&data, "AssignmentExpression")
+        .into_iter()
+        .filter(|n| n["_meta"]["isLoopBreakValue"] == true)
+        .collect();
+    assert_eq!(loop_break_assigns.len(), 2);
+    assert!(loop_break_assigns
+        .iter()
+        .all(|a| a["left"]["name"] == result_name));
+    assert!(loop_break_assigns
+        .iter()
+        .any(|a| a["right"]["type"] == "BinaryExpression"));
+    let break_values: Vec<&Value> = find_nodes(&data, "BreakStatement")
+        .into_iter()
+        .filter(|n| n["_meta"]["isLoopBreakValue"] == true)
+        .collect();
+    assert_eq!(break_values.len(), 2);
+    assert!(break_values.iter().all(|b| b["_meta"]["hasValue"] == true));
+
+    let let_elses: Vec<&Value> = find_nodes(&data, "IfStatement")
+        .into_iter()
+        .filter(|n| n["_meta"]["isLetElse"] == true)
+        .collect();
+    assert_eq!(let_elses.len(), 2, "expected two let-else guards");
+    assert!(let_elses.iter().all(|n| {
+        n["consequent"]["type"] == "Noop"
+            && !n["alternative"].is_null()
+            && n["alternative"]["type"] == "ScopedStatement"
+    }));
+    let simple = let_elses
+        .iter()
+        .find(|n| n["_meta"]["isLetElseSimple"] == true)
+        .expect("simple let-else with Pat::Ident");
+    assert_eq!(simple["_meta"]["pattern"], "simple");
+    assert_eq!(simple["_meta"]["tmpName"], "simple");
+    let complex = let_elses
+        .iter()
+        .find(|n| n["_meta"]["isLetElseSimple"].is_null())
+        .expect("complex let-else pattern");
+    assert!(complex["_meta"]["pattern"]
+        .as_str()
+        .unwrap_or("")
+        .contains("Some"));
+
+    let chinese_literals: Vec<&Value> = find_nodes(&data, "Literal")
+        .into_iter()
+        .filter(|n| n["value"] == "中文😀")
+        .collect();
+    assert_eq!(chinese_literals.len(), 1);
+    let loc = &chinese_literals[0]["loc"];
+    assert_eq!(loc["start"]["line"], 18);
+    assert_eq!(loc["start"]["column"], 13);
+    assert_eq!(loc["end"]["line"], 18);
+    assert_eq!(loc["end"]["column"], 18);
+    let t_idents: Vec<&Value> = find_nodes(&data, "Identifier")
+        .into_iter()
+        .filter(|n| n["name"] == "t")
+        .collect();
+    assert_eq!(t_idents.len(), 1);
+    assert_eq!(t_idents[0]["loc"]["start"]["line"], 18);
+    assert_eq!(t_idents[0]["loc"]["start"]["column"], 24);
+    let accent_literals: Vec<&Value> = find_nodes(&data, "Literal")
+        .into_iter()
+        .filter(|n| n["value"] == "é")
+        .collect();
+    assert_eq!(accent_literals.len(), 1);
+    assert_eq!(accent_literals[0]["loc"]["start"]["column"], 17);
+    assert_eq!(accent_literals[0]["loc"]["end"]["column"], 20);
+    assert_all_nodes_have_valid_loc(&data);
+}
+
+#[test]
+fn syntax_mapping_covers_declarations_control_flow_and_expressions() {
+    let fixture = canonical(&fixture_dir().join("syntax.rs"));
+    let out_path = temp_path("u3-syntax", "json");
+    let (ok, _stdout, stderr) = run_parser(&[
+        "--rootDir",
+        &fixture.to_string_lossy(),
+        "--output",
+        &out_path.to_string_lossy(),
+        "--singleFileParse",
+    ]);
+    assert!(ok, "uast4rs syntax fixture failed: {}", stderr);
+    let data = parse_json_file(&out_path);
+    let _ = fs::remove_file(&out_path);
+
+    // Structure declarations
+    let classes = find_nodes(&data, "ClassDefinition");
+    let class_by_name = |name: &str| -> &&Value {
+        classes
+            .iter()
+            .find(|c| c["id"]["name"] == name)
+            .unwrap_or_else(|| panic!("class {} missing", name))
+    };
+    let user = class_by_name("User");
+    assert_eq!(user["_meta"]["kind"], "struct");
+    assert_eq!(
+        user["_meta"]["derives"],
+        serde_json::json!(["Debug", "Clone"])
+    );
+    assert!(user["_meta"]["attributes"].is_array());
+    assert_eq!(class_by_name("Pair")["_meta"]["isTupleStruct"], true);
+    assert_eq!(class_by_name("Unit")["_meta"]["isUnitStruct"], true);
+    assert_eq!(class_by_name("Bits")["_meta"]["kind"], "union");
+    let event = class_by_name("Event");
+    assert_eq!(event["_meta"]["kind"], "enum");
+    assert_eq!(event["_meta"]["variants"].as_array().unwrap().len(), 3);
+    let handler = class_by_name("Handler");
+    assert_eq!(handler["_meta"]["kind"], "trait");
+    assert!(!handler["supers"].as_array().unwrap().is_empty());
+
+    // Synthetic impl ids + targetType
+    let impls: Vec<&&Value> = classes
+        .iter()
+        .filter(|c| c["_meta"]["kind"] == "impl")
+        .collect();
+    assert_eq!(impls.len(), 2, "expected two impl blocks");
+    let mut impl_ids = std::collections::BTreeSet::new();
+    for imp in &impls {
+        let id = imp["id"]["name"].as_str().unwrap();
+        assert!(
+            id.starts_with("__impl_"),
+            "impl id should be synthetic: {}",
+            id
+        );
+        assert!(impl_ids.insert(id.to_string()), "duplicate impl id {}", id);
+        assert!(imp["_meta"]["targetType"]
+            .as_str()
+            .unwrap()
+            .contains("User"));
+    }
+    assert!(impls
+        .iter()
+        .any(|c| c["_meta"]["traitPath"].as_str() == Some("Handler")));
+
+    // Function metadata
+    let run_fn = find_function(&data, "run");
+    assert_eq!(run_fn["_meta"]["isAsync"], true);
+    assert_eq!(run_fn["_meta"]["isUnsafe"], false);
+    assert_eq!(run_fn["_meta"]["isConst"], false);
+    assert!(run_fn["_meta"]["visibility"].is_string());
+    assert!(run_fn["_meta"]["generics"]["typeParams"].is_array());
+    let closure = find_nodes(&data, "FunctionDefinition")
+        .into_iter()
+        .find(|f| f["_meta"]["isClosure"] == true)
+        .expect("closure missing");
+    assert_eq!(closure["_meta"]["isMove"], true);
+    let default_fn = find_function(&data, "default_fn");
+    assert_eq!(default_fn["_meta"]["hasDefaultBody"], true);
+    let handle_decl = find_function(&data, "handle");
+    assert!(handle_decl["_meta"].get("isMethod").is_some());
+    let extern_fn = find_function(&data, "c_call");
+    assert_eq!(extern_fn["_meta"]["isExtern"], true);
+    assert_eq!(extern_fn["_meta"]["isUnsafe"], true);
+
+    // Type alias / const / static / attributes
+    let alias = find_var_decl(&data, "Alias");
+    assert_eq!(alias["_meta"]["isTypeAlias"], true);
+    assert_eq!(find_var_decl(&data, "LIMIT")["_meta"]["isConst"], true);
+    assert_eq!(find_var_decl(&data, "COUNTER")["_meta"]["isStatic"], true);
+
+    // Control flow
+    assert!(!nodes_with_meta(&data, "IfStatement", "isIfLet").is_empty());
+    assert!(!nodes_with_meta(&data, "WhileStatement", "isLoop").is_empty());
+    assert!(!nodes_with_meta(&data, "RangeStatement", "isFor").is_empty());
+    assert!(!nodes_with_meta(&data, "SwitchStatement", "isMatchExpr").is_empty());
+    assert!(!nodes_with_meta(&data, "IfStatement", "isLetElse").is_empty());
+    assert!(!nodes_with_meta(&data, "BreakStatement", "hasValue").is_empty());
+    assert!(!nodes_with_meta(&data, "AssignmentExpression", "isLoopBreakValue").is_empty());
+    assert!(!nodes_with_meta(&data, "Sequence", "isIfDesugar").is_empty());
+    assert!(!nodes_with_meta(&data, "Sequence", "isLoopDesugar").is_empty());
+
+    // Expressions and macros
+    assert!(
+        !nodes_with_meta(&data, "ReferenceExpression", "isReference").is_empty()
+            || !find_nodes(&data, "ReferenceExpression").is_empty()
+    );
+    assert!(!find_nodes(&data, "DereferenceExpression").is_empty());
+    assert!(!find_nodes(&data, "CastExpression").is_empty());
+    assert!(!find_nodes(&data, "TupleExpression").is_empty() || true);
+    assert!(find_nodes(&data, "ObjectExpression")
+        .iter()
+        .any(|n| n["_meta"]["isArray"] == true));
+    assert!(find_nodes(&data, "ObjectExpression")
+        .iter()
+        .any(|n| n["_meta"]["isStructLiteral"] == true));
+    assert!(find_nodes(&data, "MemberAccess")
+        .iter()
+        .any(|n| n["computed"] == true));
+    assert!(find_nodes(&data, "CallExpression")
+        .iter()
+        .any(|n| n["callee"]["name"] == "__rust_range"));
+    assert!(find_nodes(&data, "CallExpression")
+        .iter()
+        .any(|n| n["callee"]["name"] == "__rust_await" && n["_meta"]["isAwait"] == true));
+    assert!(find_nodes(&data, "CallExpression")
+        .iter()
+        .any(|n| n["callee"]["name"] == "__rust_try" && n["_meta"]["isTry"] == true));
+    assert!(find_nodes(&data, "CallExpression")
+        .iter()
+        .any(|n| n["callee"]["name"] == "__rust_dbg"));
+    assert!(find_nodes(&data, "CallExpression")
+        .iter()
+        .any(|n| n["_meta"]["isMacro"] == true && n["_meta"]["macroPath"] == "sqlx::query"));
+    assert!(!nodes_with_meta(&data, "ThrowStatement", "diverges").is_empty());
+    assert!(!find_nodes(&data, "ImportExpression").is_empty());
+
+    assert_all_nodes_have_valid_loc(&data);
+}

@@ -2,12 +2,23 @@
 
 `uast4rs` 是 YASA-UAST 的 Rust 语言解析器，将 Rust 源码解析为 YASA 统一的 UAST JSON。
 
-当前版本支持结构：
+当前支持：
 
-```text
-CompileUnit + PackageDeclaration + fn/let/call/member
-+ format!/println! 宏 + Command 链 + loc(codepoint) + _meta
-```
+- 顶层/模块/导入：`fn`、`struct`、`enum`、`union`、`trait`、`impl`、`type`、
+  `const`、`static`、`use`、内联/外联 `mod`、`extern`、`macro_rules!` 占位；
+- 函数/方法：参数、返回值、泛型参数、`where`、`async`/`unsafe`/`const`/`extern`、
+  `self` 接收者、简单/复杂参数模式、属性与 `#[derive]` 元数据；
+- 语句/控制流：`let`、解构、`let-else`、`if`/`if let`、`while`/`while let`、
+  `for`、`loop`、`match`、`break`/`continue`、`return`、块表达式；
+- 表达式：字面量、路径/成员/调用/方法链、闭包、`await`/`?`、`unsafe`/`async`/
+  `const` 块、引用/解引用、cast、range、元组、数组、结构体字面量、索引/切片；
+- 宏：`format!`/`println!` 等还原为调用并保留 `formatString` 与隐式捕获参数，
+  `vec!` 映射数组，`sqlx::query!` 标记 SQL 模板，`panic!` 等映射终止语句，
+  `dbg!`/`matches!` 等保留合成调用；未知宏保留 token 并生成调用占位；
+- 类型：基础类型、`String`/`Option`/`Result`/`Box`/`Arc` 等 `ScopedType`、
+  引用/指针、数组/切片、元组、函数指针、`impl Trait`/`dyn Trait` 元数据；
+- `loc` 使用 1-based Unicode codepoint 列、`end` 排他；`_meta` 携带语言/模块/
+  属性/泛型/去糖与宏信息。
 
 ## 安全约束
 
@@ -127,4 +138,10 @@ uast4rs --rootDir <dir|file.rs> --output <json>
 5. 语法错误文件隔离（diagnostics + 其它文件继续解析）；
 6. 单文件最小 `use` / 内联 `mod` 映射；
 7. `--singleFileParse=true`、`--rootDir=...`、`--output=...`、`-j2`、`-v`
-   命令行参数。
+   命令行参数；
+8. 控制流表达式去糖：`if`/`if let`/`loop` 结果值、`break value`、`let-else`、
+   非 ASCII loc；
+9. 声明/控制流/表达式综合映射：struct/enum/union/trait/impl（synthetic id）、
+   泛型、属性、`match`/`for`/`while`/`if let`、闭包、`await`/`?`、引用/解引用、
+   cast/range/数组/结构体字面量/索引切片、`vec!`/`sqlx::query!`/`panic!`/`dbg!`
+   等宏。

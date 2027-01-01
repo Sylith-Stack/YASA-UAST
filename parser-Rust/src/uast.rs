@@ -1,14 +1,11 @@
-//! Minimal UAST node construction helpers for `uast4rs`.
+//! UAST node construction helpers for the Rust parser.
 //!
-//! Every node follows YASA UAST shape: `type`, `loc`, `_meta` + fields.
-//! `line`/`column` are 1-based; Rust parser columns are Unicode code point
-//! columns (end exclusive), matching `_meta.columnUnit = "unicode_codepoint"`.
+//! Every node follows the YASA UAST shape:
+//! `{ "type": ..., "loc": { ... }, "_meta": { ... }, ...fields }`.
+//! All line/column positions are 1-based.
 
 use proc_macro2::Span;
 use serde_json::{json, Map, Value};
-
-pub const UAST_VERSION: &str = "0.1.64";
-pub const COLUMN_UNIT: &str = "unicode_codepoint";
 
 pub fn empty_meta() -> Value {
     json!({})
@@ -144,14 +141,17 @@ pub fn array_type(
     file: &str,
     meta: Value,
 ) -> Value {
-    let mut fields = json!({
-        "id": identifier("ArrayType", span, file, empty_meta()),
-        "element": element
-    });
-    if let Some(size) = size {
-        fields["size"] = size;
-    }
-    make_node("ArrayType", span, file, fields, meta)
+    make_node(
+        "ArrayType",
+        span,
+        file,
+        json!({
+            "id": identifier("ArrayType", span, file, empty_meta()),
+            "element": element,
+            "size": size.unwrap_or(Value::Null)
+        }),
+        meta,
+    )
 }
 
 pub fn map_type_node(key: Value, value: Value, span: Span, file: &str, meta: Value) -> Value {
@@ -176,6 +176,27 @@ pub fn tuple_type(elements: Vec<Value>, span: Span, file: &str, meta: Value) -> 
         json!({
             "id": identifier("TupleType", span, file, empty_meta()),
             "elements": Value::Array(elements)
+        }),
+        meta,
+    )
+}
+
+pub fn func_type(
+    params: Vec<Value>,
+    results: Vec<Value>,
+    span: Span,
+    file: &str,
+    meta: Value,
+) -> Value {
+    make_node(
+        "FuncType",
+        span,
+        file,
+        json!({
+            "id": identifier("FuncType", span, file, empty_meta()),
+            "typeParams": [],
+            "params": Value::Array(params),
+            "results": Value::Array(results)
         }),
         meta,
     )
@@ -258,6 +279,16 @@ pub fn scoped_stmt(body: Vec<Value>, id: Value, span: Span, file: &str, meta: Va
     )
 }
 
+pub fn sequence(expressions: Vec<Value>, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "Sequence",
+        span,
+        file,
+        json!({ "expressions": Value::Array(expressions) }),
+        meta,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn function_def(
     id: Value,
@@ -279,6 +310,27 @@ pub fn function_def(
             "returnType": return_type,
             "body": body,
             "modifiers": Value::Array(modifiers.into_iter().map(Value::String).collect())
+        }),
+        meta,
+    )
+}
+
+pub fn class_def(
+    id: Value,
+    body: Vec<Value>,
+    supers: Vec<Value>,
+    span: Span,
+    file: &str,
+    meta: Value,
+) -> Value {
+    make_node(
+        "ClassDefinition",
+        span,
+        file,
+        json!({
+            "id": id,
+            "body": Value::Array(body),
+            "supers": Value::Array(supers)
         }),
         meta,
     )
@@ -310,7 +362,20 @@ pub fn return_stmt(argument: Value, span: Span, file: &str, meta: Value) -> Valu
         "ReturnStatement",
         span,
         file,
-        json!({ "argument": argument, "isYield": false }),
+        json!({
+            "argument": argument,
+            "isYield": false
+        }),
+        meta,
+    )
+}
+
+pub fn throw_stmt(argument: Value, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "ThrowStatement",
+        span,
+        file,
+        json!({ "argument": argument }),
         meta,
     )
 }
@@ -392,12 +457,238 @@ pub fn reference_expr(argument: Value, span: Span, file: &str, meta: Value) -> V
     )
 }
 
-pub fn package_declaration(package_name: Value, span: Span, file: &str, meta: Value) -> Value {
+pub fn dereference_expr(argument: Value, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "DereferenceExpression",
+        span,
+        file,
+        json!({ "argument": argument }),
+        meta,
+    )
+}
+
+pub fn cast_expr(expression: Value, as_type: Value, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "CastExpression",
+        span,
+        file,
+        json!({
+            "expression": expression,
+            "as": as_type
+        }),
+        meta,
+    )
+}
+
+pub fn tuple_expr(elements: Vec<Value>, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "TupleExpression",
+        span,
+        file,
+        json!({
+            "elements": Value::Array(elements),
+            "modifiable": false
+        }),
+        meta,
+    )
+}
+
+pub fn object_expr(
+    id: Value,
+    properties: Vec<Value>,
+    span: Span,
+    file: &str,
+    meta: Value,
+) -> Value {
+    make_node(
+        "ObjectExpression",
+        span,
+        file,
+        json!({
+            "properties": Value::Array(properties),
+            "id": id
+        }),
+        meta,
+    )
+}
+
+pub fn object_property(key: Value, value: Value, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "ObjectProperty",
+        span,
+        file,
+        json!({
+            "key": key,
+            "value": value
+        }),
+        meta,
+    )
+}
+
+pub fn spread_element(argument: Value, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "SpreadElement",
+        span,
+        file,
+        json!({ "argument": argument }),
+        meta,
+    )
+}
+
+pub fn package_declaration(name: Value, span: Span, file: &str, meta: Value) -> Value {
     make_node(
         "PackageDeclaration",
         span,
         file,
-        json!({ "packageName": package_name }),
+        json!({ "packageName": name }),
         meta,
     )
+}
+
+pub fn if_stmt(
+    test: Value,
+    consequent: Value,
+    alternative: Value,
+    span: Span,
+    file: &str,
+    meta: Value,
+) -> Value {
+    make_node(
+        "IfStatement",
+        span,
+        file,
+        json!({
+            "test": test,
+            "consequent": consequent,
+            "alternative": alternative
+        }),
+        meta,
+    )
+}
+
+pub fn while_stmt(test: Value, body: Value, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "WhileStatement",
+        span,
+        file,
+        json!({
+            "test": test,
+            "body": body,
+            "isPostTest": false
+        }),
+        meta,
+    )
+}
+
+pub fn switch_stmt(
+    discriminant: Value,
+    cases: Vec<Value>,
+    span: Span,
+    file: &str,
+    meta: Value,
+) -> Value {
+    make_node(
+        "SwitchStatement",
+        span,
+        file,
+        json!({
+            "discriminant": discriminant,
+            "cases": Value::Array(cases)
+        }),
+        meta,
+    )
+}
+
+pub fn case_clause(test: Value, body: Value, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "CaseClause",
+        span,
+        file,
+        json!({
+            "test": test,
+            "body": body
+        }),
+        meta,
+    )
+}
+
+pub fn range_stmt(
+    key: Value,
+    value: Value,
+    right: Value,
+    body: Value,
+    span: Span,
+    file: &str,
+    meta: Value,
+) -> Value {
+    make_node(
+        "RangeStatement",
+        span,
+        file,
+        json!({
+            "key": key,
+            "value": value,
+            "right": right,
+            "body": body
+        }),
+        meta,
+    )
+}
+
+pub fn labeled_stmt(label: Value, body: Value, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "LabeledStatement",
+        span,
+        file,
+        json!({
+            "label": label,
+            "body": body
+        }),
+        meta,
+    )
+}
+
+pub fn break_stmt(label: Value, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "BreakStatement",
+        span,
+        file,
+        json!({ "label": label }),
+        meta,
+    )
+}
+
+pub fn continue_stmt(label: Value, span: Span, file: &str, meta: Value) -> Value {
+    make_node(
+        "ContinueStatement",
+        span,
+        file,
+        json!({ "label": label }),
+        meta,
+    )
+}
+
+pub fn slice_expr(
+    start: Value,
+    end: Value,
+    step: Value,
+    span: Span,
+    file: &str,
+    meta: Value,
+) -> Value {
+    make_node(
+        "SliceExpression",
+        span,
+        file,
+        json!({
+            "start": start,
+            "end": end,
+            "step": step
+        }),
+        meta,
+    )
+}
+
+pub fn this_expr(span: Span, file: &str, meta: Value) -> Value {
+    make_node("ThisExpression", span, file, json!({}), meta)
 }
