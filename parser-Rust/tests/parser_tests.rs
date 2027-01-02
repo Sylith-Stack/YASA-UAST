@@ -582,6 +582,53 @@ fn single_file_minimal_use_and_inline_mod_mapping() {
     assert_all_nodes_have_valid_loc(&data);
 }
 
+#[test]
+fn single_file_grouped_self_use_maps_parent_module_alias() {
+    let input = temp_path("grouped-use", "rs");
+    fs::write(
+        &input,
+        "use tokio::fs::{self, File};\nuse std::path::{self, PathBuf};\nfn main() { let _ = fs::OpenOptions::new(); }\n",
+    )
+    .unwrap();
+    let out_path = temp_path("grouped-use-out", "json");
+    let (ok, _stdout, stderr) = run_parser(&[
+        "--rootDir",
+        &input.to_string_lossy(),
+        "--output",
+        &out_path.to_string_lossy(),
+        "--singleFileParse",
+    ]);
+    assert!(ok, "uast4rs grouped use failed: {}", stderr);
+    let data = parse_json_file(&out_path);
+    let _ = fs::remove_file(&out_path);
+    let _ = fs::remove_file(&input);
+
+    let uses: Vec<&Value> = find_nodes(&data, "VariableDeclaration")
+        .into_iter()
+        .filter(|v| v["_meta"]["isUse"] == true)
+        .collect();
+    let fs_use = uses
+        .iter()
+        .find(|v| v["_meta"]["usePath"] == "tokio::fs")
+        .expect("tokio::fs::{self, File} self import missing");
+    assert_eq!(fs_use["id"]["name"], "fs");
+    assert_eq!(fs_use["init"]["from"]["value"], "tokio");
+    assert_eq!(fs_use["init"]["imported"]["name"], "fs");
+    assert_eq!(fs_use["init"]["local"]["name"], "fs");
+    let file_use = uses
+        .iter()
+        .find(|v| v["_meta"]["usePath"] == "tokio::fs::File")
+        .expect("tokio::fs::File import missing");
+    assert_eq!(file_use["id"]["name"], "File");
+    let path_use = uses
+        .iter()
+        .find(|v| v["_meta"]["usePath"] == "std::path")
+        .expect("std::path::{self, PathBuf} self import missing");
+    assert_eq!(path_use["id"]["name"], "path");
+    assert_eq!(path_use["init"]["imported"]["name"], "path");
+    assert_all_nodes_have_valid_loc(&data);
+}
+
 fn nodes_with_meta<'a>(root: &'a Value, ty: &str, key: &str) -> Vec<&'a Value> {
     find_nodes(root, ty)
         .into_iter()

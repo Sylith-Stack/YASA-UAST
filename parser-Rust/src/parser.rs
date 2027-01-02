@@ -1248,11 +1248,21 @@ fn flatten_use_tree(
             prefix.pop();
         }
         UseTree::Name(n) => {
+            if n.ident == "self" && !prefix.is_empty() {
+                let local = prefix.last().cloned().unwrap_or_else(|| "self".to_string());
+                out.push((prefix.clone(), local.clone(), local, false));
+                return;
+            }
             let mut segs = prefix.clone();
             segs.push(n.ident.to_string());
             out.push((segs, n.ident.to_string(), n.ident.to_string(), false));
         }
         UseTree::Rename(r) => {
+            if r.ident == "self" && !prefix.is_empty() {
+                let imported = prefix.last().cloned().unwrap_or_else(|| "self".to_string());
+                out.push((prefix.clone(), r.rename.to_string(), imported, false));
+                return;
+            }
             let mut segs = prefix.clone();
             segs.push(r.ident.to_string());
             out.push((segs, r.rename.to_string(), r.ident.to_string(), false));
